@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { GameDraft } from '../types/game'
+import { usePlatforms } from '../hooks/usePlatforms'
 
 type GameFormProps = {
     initialValues: GameDraft
@@ -20,8 +21,24 @@ export function GameForm(props: GameFormProps) {
     }))
     const [error, setError] = useState('')
 
+    const { load, retry } = usePlatforms()
+
+    const platforms = load.status === 'success' ? load.data : []
+
+    const selectedPlatformExists = platforms.some(
+        (platform) => platform.id === draft.platform
+    )
+
+    const canSave =
+        load.status === 'success' && selectedPlatformExists
+
     function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
+
+        if (!canSave) {
+            setError('Дождитесь загрузки платформ и выберите доступную платформу.')
+            return
+        }
 
         const title = draft.title.trim()
         const platform = draft.platform.trim()
@@ -111,17 +128,67 @@ export function GameForm(props: GameFormProps) {
                 />
             </p>
 
-            <p>
+            <div>
                 <label htmlFor="game-platform">Платформа *</label>
-                <input
+
+                <select
                     id="game-platform"
                     value={draft.platform}
                     required
+                    disabled={load.status !== 'success' || platforms.length === 0}
                     onChange={(event) =>
                         setDraft({ ...draft, platform: event.target.value })
                     }
-                />
-            </p>
+                >
+                    <option value="">Выберите платформу</option>
+
+                    {draft.platform !== '' && !selectedPlatformExists && (
+                        <option value={draft.platform} disabled>
+                            Текущий код: {draft.platform} — выберите доступную платформу
+                        </option>
+                    )}
+
+                    {platforms.map((platform) => (
+                        <option key={platform.id} value={platform.id}>
+                            {platform.name}
+                        </option>
+                    ))}
+                </select>
+
+                {load.status === 'loading' && (
+                    <p role="status">Загружаем платформы…</p>
+                )}
+
+                {load.status === 'error' && (
+                    <div>
+                        <p role="alert">{load.message}</p>
+                        <button type="button" onClick={retry}>
+                            Повторить
+                        </button>
+                    </div>
+                )}
+
+                {load.status === 'success' && platforms.length === 0 && (
+                    <div>
+                        <p role="status">
+                            Платформ пока нет. Сохранение недоступно.
+                        </p>
+                        <button type="button" onClick={retry}>
+                            Повторить
+                        </button>
+                    </div>
+                )}
+
+                {load.status === 'success' &&
+                    platforms.length > 0 &&
+                    draft.platform !== '' &&
+                    !selectedPlatformExists && (
+                        <p role="alert">
+                            Сохранённая платформа отсутствует в справочнике.
+                            Выберите доступную платформу.
+                        </p>
+                    )}
+            </div>
 
             <p>
                 <label htmlFor="game-genre">Жанр *</label>
@@ -215,10 +282,10 @@ export function GameForm(props: GameFormProps) {
                 </p>
             )}
 
-            <button type="submit">
+            <button type="submit" disabled={!canSave}>
                 Сохранить
             </button>
-            
+
             <button type="button" onClick={props.onCancel}>
                 Отмена
             </button>

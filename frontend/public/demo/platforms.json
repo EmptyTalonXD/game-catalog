@@ -1,0 +1,7 @@
+[
+  { "id": "pc", "name": "PC" },
+  { "id": "ps4", "name": "PlayStation 4" },
+  { "id": "ps5", "name": "PlayStation 5" },
+  { "id": "xbox-series", "name": "Xbox Series X/S" },
+  { "id": "switch", "name": "Nintendo Switch" }
+]
