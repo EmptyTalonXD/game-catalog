@@ -1,4 +1,5 @@
 import type { Platform } from '../types/platform'
+import { getSupabase } from '../lib/supabase'
 
 function isPlatform(value: unknown): value is Platform {
   if (typeof value !== 'object' || value === null) {
@@ -31,24 +32,26 @@ export function parsePlatforms(value: unknown): Platform[] {
   return platforms
 }
 
-const platformsUrl =
-  `${import.meta.env.BASE_URL}demo/platforms.json`
-
 export async function getPlatforms(
   signal: AbortSignal
 ): Promise<Platform[]> {
-  const response = await fetch(platformsUrl, {
-    signal,
-    cache: 'no-store',
-  })
+  const supabase = getSupabase()
 
-  if (!response.ok) {
+  const { data, error } = await supabase
+    .from('platforms')
+    .select('id, name')
+    .order('name')
+    .abortSignal(signal)
+
+  if (signal.aborted) {
+    throw new DOMException('Запрос отменён', 'AbortError')
+  }
+
+  if (error) {
     throw new Error(
-      `Не удалось загрузить платформы: HTTP ${response.status}`
+      `Не удалось загрузить платформы: ${error.message}`
     )
   }
 
-  const value: unknown = await response.json()
-
-  return parsePlatforms(value)
+  return parsePlatforms(data)
 }

@@ -155,6 +155,12 @@ export function GameForm(props: GameFormProps) {
                     ))}
                 </select>
 
+                {load.status === 'success' && platforms.length > 0 && (
+                    <button type="button" onClick={retry}>
+                        Обновить справочник
+                    </button>
+                )}
+
                 {load.status === 'loading' && (
                     <p role="status">Загружаем платформы…</p>
                 )}
