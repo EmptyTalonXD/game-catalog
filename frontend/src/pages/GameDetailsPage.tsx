@@ -1,5 +1,7 @@
+import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import type { Game, GameStatus } from '../types/game'
+import { useIsMounted } from '../hooks/useIsMounted'
 
 const statusLabels: Record<GameStatus, string> = {
   planned: 'В планах',
@@ -11,7 +13,7 @@ const statusLabels: Record<GameStatus, string> = {
 
 type GameDetailsPageProps = {
   games: Game[]
-  onDelete: (id: string) => void
+  onDelete: (id: string) => Promise<void>
 }
 
 export function GameDetailsPage({
@@ -20,7 +22,38 @@ export function GameDetailsPage({
 }: GameDetailsPageProps) {
   const { id } = useParams()
   const navigate = useNavigate()
+  const mounted = useIsMounted()
+  const deleting = useRef(false)
+  const [pending, setPending] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
   const game = games.find((item) => item.id === id)
+
+  async function handleDelete() {
+    if (!game || deleting.current) return
+    if (!window.confirm(`Удалить игру «${game.title}»?`)) return
+
+    deleting.current = true
+    setPending(true)
+    setDeleteError('')
+
+    try {
+      await onDelete(game.id)
+      if (mounted.current) navigate('/games', { replace: true })
+    } catch (error: unknown) {
+      if (mounted.current) {
+        setDeleteError(error instanceof Error
+          ? error.message
+          : 'Не удалось удалить игру.')
+      }
+    } finally {
+      deleting.current = false
+      if (mounted.current) setPending(false)
+    }
+  }
+
+  if (!game && pending) {
+    return <p role="status">Удаляем игру…</p>
+  }
 
   if (!game) {
     return (
@@ -73,16 +106,16 @@ export function GameDetailsPage({
       <p>
         <button
           type="button"
-          onClick={() => {
-            if (window.confirm(`Удалить игру «${game.title}»?`)) {
-              onDelete(game.id)
-              navigate('/games', { replace: true })
-            }
-          }}
+          disabled={pending}
+          onClick={handleDelete}
         >
-          Удалить игру
+          {pending ? 'Удаляем…' : 'Удалить игру'}
         </button>
       </p>
+
+      {deleteError && (
+        <p className="form-error" role="alert">{deleteError}</p>
+      )}
 
       <Link to="/games">К списку игр</Link>
     </section>

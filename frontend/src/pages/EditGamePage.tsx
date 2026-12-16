@@ -1,10 +1,11 @@
 import { Link, useNavigate, useParams } from 'react-router'
 import { GameForm } from '../components/GameForm'
 import type { Game, GameDraft } from '../types/game'
+import { useIsMounted } from '../hooks/useIsMounted'
 
 type EditGamePageProps = {
   games: Game[]
-  onUpdate: (id: string, draft: GameDraft) => void
+  onUpdate: (id: string, draft: GameDraft) => Promise<void>
 }
 
 export function EditGamePage({
@@ -13,6 +14,7 @@ export function EditGamePage({
 }: EditGamePageProps) {
   const { id } = useParams()
   const navigate = useNavigate()
+  const mounted = useIsMounted()
   const game = games.find((item) => item.id === id)
 
   if (!game) {
@@ -43,9 +45,9 @@ export function EditGamePage({
       <GameForm
         key={game.id}
         initialValues={initialValues}
-        onSave={(draft) => {
-          onUpdate(game.id, draft)
-          navigate(`/games/${game.id}`)
+        onSave={async (draft) => {
+          await onUpdate(game.id, draft)
+          if (mounted.current) navigate(`/games/${game.id}`)
         }}
         onCancel={() => navigate(`/games/${game.id}`)}
       />

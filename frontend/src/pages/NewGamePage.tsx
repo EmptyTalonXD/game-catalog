@@ -1,9 +1,10 @@
 import { useNavigate } from 'react-router'
 import { GameForm } from '../components/GameForm'
 import type { GameDraft } from '../types/game'
+import { useIsMounted } from '../hooks/useIsMounted'
 
 type NewGamePageProps = {
-  onCreate: (draft: GameDraft) => string
+  onCreate: (draft: GameDraft) => Promise<string>
 }
 
 const emptyGame: GameDraft = {
@@ -19,10 +20,11 @@ const emptyGame: GameDraft = {
 
 export function NewGamePage({ onCreate }: NewGamePageProps) {
   const navigate = useNavigate()
+  const mounted = useIsMounted()
 
-  function handleSave(draft: GameDraft) {
-    const id = onCreate(draft)
-    navigate(`/games/${id}`)
+  async function handleSave(draft: GameDraft) {
+    const id = await onCreate(draft)
+    if (mounted.current) navigate(`/games/${id}`)
   }
 
   return (

@@ -1,11 +1,12 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { GameDraft } from '../types/game'
 import { usePlatforms } from '../hooks/usePlatforms'
+import { useIsMounted } from '../hooks/useIsMounted'
 
 type GameFormProps = {
     initialValues: GameDraft
-    onSave: (draft: GameDraft) => void
+    onSave: (draft: GameDraft) => Promise<void>
     onCancel: () => void
 }
 
@@ -20,6 +21,10 @@ export function GameForm(props: GameFormProps) {
             : String(props.initialValues.achievementProgress),
     }))
     const [error, setError] = useState('')
+    const [pending, setPending] = useState(false)
+    const [submitError, setSubmitError] = useState('')
+    const saving = useRef(false)
+    const mounted = useIsMounted()
 
     const { load, retry } = usePlatforms()
 
@@ -32,8 +37,11 @@ export function GameForm(props: GameFormProps) {
     const canSave =
         load.status === 'success' && selectedPlatformExists
 
-    function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    async function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
+        if (saving.current) return
+
+        setSubmitError('')
 
         if (!canSave) {
             setError('Дождитесь загрузки платформ и выберите доступную платформу.')
@@ -88,16 +96,30 @@ export function GameForm(props: GameFormProps) {
 
         setError('')
 
-        props.onSave({
-            ...draft,
-            title,
-            platform,
-            genre,
-            description: draft.description.trim(),
-            note: draft.note.trim(),
-            rating,
-            achievementProgress,
-        })
+        saving.current = true
+        setPending(true)
+
+        try {
+            await props.onSave({
+                ...draft,
+                title,
+                platform,
+                genre,
+                description: draft.description.trim(),
+                note: draft.note.trim(),
+                rating,
+                achievementProgress,
+            })
+        } catch (error: unknown) {
+            if (mounted.current) {
+                setSubmitError(error instanceof Error
+                    ? error.message
+                    : 'Не удалось сохранить игру.')
+            }
+        } finally {
+            saving.current = false
+            if (mounted.current) setPending(false)
+        }
     }
     return (
         <form
@@ -109,6 +131,7 @@ export function GameForm(props: GameFormProps) {
                 <label htmlFor="game-title">Название *</label>
                 <input
                     id="game-title"
+                    disabled={pending}
                     value={draft.title}
                     required
                     onChange={(event) =>
@@ -121,6 +144,7 @@ export function GameForm(props: GameFormProps) {
                 <label htmlFor="game-description">Описание</label>
                 <textarea
                     id="game-description"
+                    disabled={pending}
                     value={draft.description}
                     onChange={(event) =>
                         setDraft({ ...draft, description: event.target.value })
@@ -135,7 +159,7 @@ export function GameForm(props: GameFormProps) {
                     id="game-platform"
                     value={draft.platform}
                     required
-                    disabled={load.status !== 'success' || platforms.length === 0}
+                    disabled={pending || load.status !== 'success' || platforms.length === 0}
                     onChange={(event) =>
                         setDraft({ ...draft, platform: event.target.value })
                     }
@@ -156,7 +180,7 @@ export function GameForm(props: GameFormProps) {
                 </select>
 
                 {load.status === 'success' && platforms.length > 0 && (
-                    <button type="button" onClick={retry}>
+                    <button type="button" disabled={pending} onClick={retry}>
                         Обновить справочник
                     </button>
                 )}
@@ -168,7 +192,7 @@ export function GameForm(props: GameFormProps) {
                 {load.status === 'error' && (
                     <div>
                         <p role="alert">{load.message}</p>
-                        <button type="button" onClick={retry}>
+                        <button type="button" disabled={pending} onClick={retry}>
                             Повторить
                         </button>
                     </div>
@@ -179,7 +203,7 @@ export function GameForm(props: GameFormProps) {
                         <p role="status">
                             Платформ пока нет. Сохранение недоступно.
                         </p>
-                        <button type="button" onClick={retry}>
+                        <button type="button" disabled={pending} onClick={retry}>
                             Повторить
                         </button>
                     </div>
@@ -200,6 +224,7 @@ export function GameForm(props: GameFormProps) {
                 <label htmlFor="game-genre">Жанр *</label>
                 <input
                     id="game-genre"
+                    disabled={pending}
                     value={draft.genre}
                     required
                     onChange={(event) =>
@@ -212,6 +237,7 @@ export function GameForm(props: GameFormProps) {
                 <label htmlFor="game-status">Статус</label>
                 <select
                     id="game-status"
+                    disabled={pending}
                     value={draft.status}
                     onChange={(event) => {
                         const status = event.target.value
@@ -239,6 +265,7 @@ export function GameForm(props: GameFormProps) {
                 <label htmlFor="game-rating">Оценка — от 1 до 10</label>
                 <input
                     id="game-rating"
+                    disabled={pending}
                     type="number"
                     min="1"
                     max="10"
@@ -256,6 +283,7 @@ export function GameForm(props: GameFormProps) {
                 </label>
                 <input
                     id="game-achievements"
+                    disabled={pending}
                     type="number"
                     min="0"
                     max="100"
@@ -274,6 +302,7 @@ export function GameForm(props: GameFormProps) {
                 <label htmlFor="game-note">Заметка</label>
                 <textarea
                     id="game-note"
+                    disabled={pending}
                     value={draft.note}
                     onChange={(event) =>
                         setDraft({ ...draft, note: event.target.value })
@@ -288,11 +317,15 @@ export function GameForm(props: GameFormProps) {
                 </p>
             )}
 
-            <button type="submit" disabled={!canSave}>
-                Сохранить
+            {submitError && (
+                <p className="form-error" role="alert">{submitError}</p>
+            )}
+
+            <button type="submit" disabled={pending || !canSave}>
+                {pending ? 'Сохраняем…' : 'Сохранить'}
             </button>
 
-            <button type="button" onClick={props.onCancel}>
+            <button type="button" disabled={pending} onClick={props.onCancel}>
                 Отмена
             </button>
         </form>
