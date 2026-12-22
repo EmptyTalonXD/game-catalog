@@ -172,9 +172,20 @@
 .game-filter {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   gap: 12px;
   margin-top: 24px;
+}
+
+.game-filter .filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.game-filter .filter-message {
+  flex-basis: 100%;
+  margin: 0;
 }
 
 .game-filter select,

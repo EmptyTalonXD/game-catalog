@@ -1,6 +1,16 @@
 import type { Game, GameDraft } from '../types/game'
 import { getSupabase } from '../lib/supabase'
 
+export type GameFilters = {
+  status: 'all' | Game['status']
+  platformId: string
+}
+
+export const emptyGameFilters: GameFilters = {
+  status: 'all',
+  platformId: 'all',
+}
+
 type GameRow = {
   id: string
   owner_id: string
@@ -13,18 +23,32 @@ type GameRow = {
   achievement_progress: number | null
   note: string
   created_at: string
+  platforms: { id: string; name: string } | null
 }
 
 const gameColumns =
   'id, owner_id, platform_id, title, description, genre, status, ' +
-  'rating, achievement_progress, note, created_at'
+  'rating, achievement_progress, note, created_at, platforms(id, name)'
 
 function fromRow(row: GameRow): Game {
+  const platform = row.platforms
+
+  if (
+    !platform ||
+    Array.isArray(platform) ||
+    platform.id !== row.platform_id ||
+    typeof platform.name !== 'string' ||
+    platform.name.trim() === ''
+  ) {
+    throw new Error('Не удалось загрузить платформу игры. Повторите попытку.')
+  }
+
   return {
     id: row.id,
     title: row.title,
     description: row.description,
     platform: row.platform_id,
+    platformName: platform.name,
     genre: row.genre,
     status: row.status,
     rating: row.rating,
@@ -47,12 +71,22 @@ function toWrite(draft: GameDraft) {
 }
 
 export async function getGames(
+  filters: GameFilters,
   signal?: AbortSignal
 ): Promise<Game[]> {
   let query = getSupabase()
     .from('games')
     .select(gameColumns)
     .order('created_at', { ascending: false })
+
+  if (filters.status !== 'all') {
+    query = query.eq('status', filters.status)
+  }
+
+  const platformId = filters.platformId.trim()
+  if (platformId && platformId !== 'all') {
+    query = query.eq('platform_id', platformId)
+  }
 
   if (signal) {
     query = query.abortSignal(signal)
@@ -70,6 +104,35 @@ export async function getGames(
   }
 
   return data.map(fromRow)
+}
+
+export async function getGame(
+  id: string,
+  signal?: AbortSignal
+): Promise<Game | null> {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  if (!uuid.test(id)) return null
+
+  let query = getSupabase()
+    .from('games')
+    .select(gameColumns)
+    .eq('id', id)
+
+  if (signal) query = query.abortSignal(signal)
+
+  const { data, error } = await query
+    .maybeSingle()
+    .overrideTypes<GameRow | null, { merge: false }>()
+
+  if (signal?.aborted) {
+    throw new DOMException('Запрос отменён', 'AbortError')
+  }
+
+  if (error) {
+    throw new Error(`Не удалось загрузить игру: ${error.message}`)
+  }
+
+  return data ? fromRow(data) : null
 }
 
 export async function createGame(

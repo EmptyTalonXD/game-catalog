@@ -21,7 +21,7 @@ export function GameCard({ game }: GameCardProps) {
       </h2>
 
       <p>{game.description}</p>
-      <p>Платформа: {game.platform}</p>
+      <p>Платформа: {game.platformName}</p>
       <p>Статус: {statusLabels[game.status]}</p>
       <p>
         Достижения:{' '}

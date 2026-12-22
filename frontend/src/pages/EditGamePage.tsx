@@ -1,31 +1,22 @@
-import { Link, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { GameForm } from '../components/GameForm'
+import { GameLoader } from '../components/GameLoader'
 import type { Game, GameDraft } from '../types/game'
 import { useIsMounted } from '../hooks/useIsMounted'
+import { getGame, updateGame } from '../services/games'
 
-type EditGamePageProps = {
-  games: Game[]
-  onUpdate: (id: string, draft: GameDraft) => Promise<void>
+export function EditGamePage() {
+  const { id } = useParams()
+  return (
+    <GameLoader id={id ?? ''}>
+      {(game) => <GameEditor key={game.id} game={game} />}
+    </GameLoader>
+  )
 }
 
-export function EditGamePage({
-  games,
-  onUpdate,
-}: EditGamePageProps) {
-  const { id } = useParams()
+function GameEditor({ game }: { game: Game }) {
   const navigate = useNavigate()
   const mounted = useIsMounted()
-  const game = games.find((item) => item.id === id)
-
-  if (!game) {
-    return (
-      <section>
-        <h1>Игра не найдена</h1>
-        <p>Невозможно отредактировать отсутствующую игру.</p>
-        <Link to="/games">К списку игр</Link>
-      </section>
-    )
-  }
 
   const initialValues: GameDraft = {
     title: game.title,
@@ -46,7 +37,16 @@ export function EditGamePage({
         key={game.id}
         initialValues={initialValues}
         onSave={async (draft) => {
-          await onUpdate(game.id, draft)
+          await updateGame(game.id, draft)
+          if (!mounted.current) return
+          try {
+            const confirmed = await getGame(game.id)
+            if (!confirmed) throw new Error('Игра недоступна для чтения.')
+          } catch {
+            throw new Error(
+              'Изменения сохранены, но загрузить игру не удалось. Повторите сохранение.'
+            )
+          }
           if (mounted.current) navigate(`/games/${game.id}`)
         }}
         onCancel={() => navigate(`/games/${game.id}`)}

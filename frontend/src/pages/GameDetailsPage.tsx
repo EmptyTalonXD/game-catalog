@@ -2,6 +2,8 @@ import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import type { Game, GameStatus } from '../types/game'
 import { useIsMounted } from '../hooks/useIsMounted'
+import { GameLoader } from '../components/GameLoader'
+import { deleteGame } from '../services/games'
 
 const statusLabels: Record<GameStatus, string> = {
   planned: 'В планах',
@@ -11,25 +13,24 @@ const statusLabels: Record<GameStatus, string> = {
   dropped: 'Брошена',
 }
 
-type GameDetailsPageProps = {
-  games: Game[]
-  onDelete: (id: string) => Promise<void>
+export function GameDetailsPage() {
+  const { id } = useParams()
+  return (
+    <GameLoader id={id ?? ''}>
+      {(game) => <GameDetails key={game.id} game={game} />}
+    </GameLoader>
+  )
 }
 
-export function GameDetailsPage({
-  games,
-  onDelete,
-}: GameDetailsPageProps) {
-  const { id } = useParams()
+function GameDetails({ game }: { game: Game }) {
   const navigate = useNavigate()
   const mounted = useIsMounted()
   const deleting = useRef(false)
   const [pending, setPending] = useState(false)
   const [deleteError, setDeleteError] = useState('')
-  const game = games.find((item) => item.id === id)
 
   async function handleDelete() {
-    if (!game || deleting.current) return
+    if (deleting.current) return
     if (!window.confirm(`Удалить игру «${game.title}»?`)) return
 
     deleting.current = true
@@ -37,7 +38,7 @@ export function GameDetailsPage({
     setDeleteError('')
 
     try {
-      await onDelete(game.id)
+      await deleteGame(game.id)
       if (mounted.current) navigate('/games', { replace: true })
     } catch (error: unknown) {
       if (mounted.current) {
@@ -51,20 +52,6 @@ export function GameDetailsPage({
     }
   }
 
-  if (!game && pending) {
-    return <p role="status">Удаляем игру…</p>
-  }
-
-  if (!game) {
-    return (
-      <section>
-        <h1>Игра не найдена</h1>
-        <p>В каталоге нет игры с таким идентификатором.</p>
-        <Link to="/games">К списку игр</Link>
-      </section>
-    )
-  }
-
   return (
     <section>
       <h1>{game.title}</h1>
@@ -75,7 +62,7 @@ export function GameDetailsPage({
         <dd>{game.id}</dd>
 
         <dt>Платформа</dt>
-        <dd>{game.platform}</dd>
+        <dd>{game.platformName}</dd>
 
         <dt>Жанр</dt>
         <dd>{game.genre}</dd>

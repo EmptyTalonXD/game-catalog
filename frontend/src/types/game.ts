@@ -10,6 +10,7 @@ export type Game = {
   title: string
   description: string
   platform: string
+  platformName: string
   genre: string
   status: GameStatus
   rating: number | null
@@ -17,4 +18,4 @@ export type Game = {
   note: string
 }
 
-export type GameDraft = Omit<Game, 'id'>
+export type GameDraft = Omit<Game, 'id' | 'platformName'>
