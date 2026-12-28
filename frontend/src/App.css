@@ -200,3 +200,43 @@
   outline: 3px solid #6750a4;
   outline-offset: 2px;
 }
+
+.game-summary {
+  margin-top: 24px;
+  padding: 20px;
+  border: 1px solid #ded6ee;
+  border-radius: 12px;
+  background: #faf8ff;
+}
+
+.game-summary h2 {
+  margin-top: 0;
+  color: #563b91;
+}
+
+.game-summary button {
+  padding: 10px 16px;
+  font: inherit;
+}
+
+.game-summary button:focus-visible {
+  outline: 3px solid #6750a4;
+  outline-offset: 2px;
+}
+
+.game-summary .summary-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 16px;
+  margin: 20px 0 0;
+}
+
+.game-summary dt {
+  margin-top: 0;
+}
+
+.game-summary dd {
+  margin-left: 0;
+  font-size: 24px;
+  font-weight: bold;
+}
