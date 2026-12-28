@@ -9,9 +9,10 @@ import { emptyGameFilters } from '../services/games'
 
 type GamesPageProps = {
   userId: string | null
+  accessToken: string
 }
 
-export function GamesPage({ userId }: GamesPageProps) {
+export function GamesPage({ userId, accessToken }: GamesPageProps) {
   const [appliedFilters, setAppliedFilters] = useState<GameFilters>(
     () => ({ ...emptyGameFilters })
   )
@@ -45,8 +46,8 @@ export function GamesPage({ userId }: GamesPageProps) {
 
       {load.status === 'success' && (
         <>
-          <GameSummaryPanel games={load.data} />
-          {/* Панель получает текущий список. При новой загрузке она удаляется вместе со старой сводкой. */}
+          <GameSummaryPanel filters={appliedFilters} accessToken={accessToken} />
+          {/* Отправляю только применённые фильтры; сами строки для расчёта Node загружает из базы. */}
           {load.data.length === 0
             ? hasFilters
               ? (

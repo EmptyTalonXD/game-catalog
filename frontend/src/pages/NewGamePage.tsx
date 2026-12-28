@@ -16,7 +16,7 @@ const emptyGame: GameDraft = {
   note: '',
 }
 
-export function NewGamePage() {
+export function NewGamePage({ accessToken }: { accessToken: string }) {
   const navigate = useNavigate()
   const mounted = useIsMounted()
   const savedId = useRef<string | null>(null)
@@ -26,7 +26,7 @@ export function NewGamePage() {
     // повторное сохранение обновляет эту же запись и не создаёт дубликат.
     const saved = savedId.current
       ? await updateGame(savedId.current, draft)
-      : await createGame(draft)
+      : await createGame(draft, accessToken)
     savedId.current = saved.id
     if (!mounted.current) return
 

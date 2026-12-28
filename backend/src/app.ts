@@ -2,18 +2,23 @@ import express from 'express'
 import type { ErrorRequestHandler } from 'express'
 import cors from 'cors'
 import { calculateGameSummary } from './summary.js'
-import { HttpError, parseSummaryBody } from './validation.js'
+import { HttpError, parseCreateGame, parseSummaryFilters } from './validation.js'
+import type { ApiConfig } from './config.js'
+import { createSupabaseAccess } from './supabase.js'
+import { requireUser } from './auth.js'
+import type { RequestAuth } from './auth.js'
+import { insertGame, loadSummaryGames } from './games.js'
 // Express помогает описать HTTP-маршруты, cors добавляет заголовки для браузера.
 
-export function createApp(frontendOrigin: string) {
+export function createApp(config: ApiConfig, access = createSupabaseAccess(config)) {
   const app = express()
   // Создаю серверное приложение. Порт оно начнёт слушать в index.ts.
   // Отдельная функция позволит проверять маршруты на свободном порту в тестах.
 
   app.use(cors({
-    origin: frontendOrigin,
+    origin: config.frontendOrigin,
     methods: ['GET', 'POST'],
-    allowedHeaders: ['Content-Type'],
+    allowedHeaders: ['Authorization', 'Content-Type'],
   }))
   // Указываю, с какого адреса frontend браузеру разрешено читать ответ API.
   // CORS не подтверждает личность отправителя и не заменяет авторизацию.
@@ -28,17 +33,22 @@ export function createApp(frontendOrigin: string) {
   // На GET /api/health возвращаю код 200 и JSON: сервер доступен и обработал запрос.
   // Этот маршрут не обращается к базе и не раскрывает переменные окружения.
 
-  app.post('/api/summary/:kind', (request, response) => {
-    if (request.params.kind !== 'games') {
-      throw new HttpError(404, 'NOT_FOUND', 'Вид сводки не найден.')
-    }
-    // :kind — переменная часть пути. Сейчас поддерживается только сводка games.
+  const authenticate = requireUser(access)
 
-    const items = parseSummaryBody(request.body)
-    const data = calculateGameSummary(items)
-    response.status(200).json({ data })
-    // Получаю JSON от браузера, проверяю его, считаю показатели и отправляю результат.
-    // База, access token и готовые счётчики от клиента для этого маршрута не нужны.
+  app.post('/api/games', authenticate, async (request, response) => {
+    const input = parseCreateGame(request.body)
+    const { token, userId } = response.locals.auth as RequestAuth
+    const data = await insertGame(access.createUserClient(token), input, userId)
+    response.status(201).json({ data })
+    // Создание проходит React → Node → Supabase; владелец взят из проверенной сессии.
+  })
+
+  app.get('/api/summary', authenticate, async (request, response) => {
+    const filters = parseSummaryFilters(request.query)
+    const { token } = response.locals.auth as RequestAuth
+    const items = await loadSummaryGames(access.createUserClient(token), filters)
+    response.status(200).json({ data: calculateGameSummary(items) })
+    // Сам загружаю разрешённые строки по фильтрам и вызываю чистую функцию расчёта ЛР 8.
   })
 
   app.use((_request, response) => {

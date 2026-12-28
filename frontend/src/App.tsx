@@ -63,6 +63,8 @@ function AppRoutes(props: AppRoutesProps) {
   const userId = props.auth.status === 'authenticated'
     ? props.auth.session.user.id
     : null
+  const accessToken = props.auth.status === 'authenticated' ? props.auth.session.access_token : ''
+  // useAuth обновляет Session при refresh; при новом рендере передаю текущий JWT, без отдельного кэша.
 
   return (
     <Routes>
@@ -71,8 +73,8 @@ function AppRoutes(props: AppRoutesProps) {
         <Route path="auth" element={<AuthPage auth={props.auth} />} />
 
         <Route element={<RequireAuth auth={props.auth} />}>
-          <Route path="games" element={<GamesPage userId={userId} />} />
-          <Route path="games/new" element={<NewGamePage />} />
+          <Route path="games" element={<GamesPage userId={userId} accessToken={accessToken} />} />
+          <Route path="games/new" element={<NewGamePage accessToken={accessToken} />} />
           <Route path="games/:id" element={<GameDetailsPage />} />
           <Route path="games/:id/edit" element={<EditGamePage />} />
         </Route>

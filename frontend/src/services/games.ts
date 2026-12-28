@@ -3,6 +3,7 @@ import type { Game, GameDraft } from '../types/game'
 // import type нужен для проверки TypeScript; сам по себе данные не загружает.
 
 import { getSupabase } from '../lib/supabase'
+import { apiFetch } from '../lib/api'
 // Подключаю свою функцию, которая возвращает настроенный клиент Supabase.
 // getGames и другие функции ниже — мои; select, insert, update, delete — методы клиента.
 
@@ -205,26 +206,33 @@ export async function getGame(
 }
 
 export async function createGame(
-  draft: GameDraft
+  draft: GameDraft,
+  accessToken: string,
 ): Promise<Game> {
-  // Создаю игру по черновику и возвращаю сохранённый объект Game.
-  const { data, error } = await getSupabase()
-    .from('games')
-    .insert(toWrite(draft))
-    .select(gameColumns)
-    .single()
-    .overrideTypes<GameRow, { merge: false }>()
-  // insert вставляет подготовленные поля; select просит вернуть запись вместе с платформой.
-  // single ожидает ровно одну строку. Идентификатор и владелец подставляются базой.
-
-  if (error) {
-    throw new Error(`Не удалось создать игру: ${error.message}`)
+  // ЛР 9: создаю через свой Node API; чтение, изменение и удаление остаются в Supabase под RLS.
+  const row = await apiFetch('/api/games', accessToken, {
+    method: 'POST',
+    body: JSON.stringify({
+      title: draft.title, description: draft.description, platform: draft.platform,
+      genre: draft.genre, status: draft.status, rating: draft.rating,
+      achievementProgress: draft.achievementProgress, note: draft.note,
+    }),
+  })
+  // Явно перечисляю поля: случайные id/owner_id из объекта не попадут в HTTP-тело.
+  if (!row || typeof row !== 'object' || Array.isArray(row)) {
+    throw new Error('API вернул некорректную игру.')
   }
-  // При ошибке передаю её странице и форме: они сохраняют черновик и показывают сообщение.
-
-  return fromRow(data)
-  // Возвращаю результат базы, преобразованный в Game.
-  // Дополнительное чтение getGame перед переходом на карточку выполняет NewGamePage.
+  const record = row as Record<string, unknown>
+  const strings = ['id', 'owner_id', 'platform_id', 'title', 'description', 'genre', 'status', 'note', 'created_at']
+  if (strings.some((key) => typeof record[key] !== 'string') ||
+    !['planned', 'playing', 'completed', 'paused', 'dropped'].includes(String(record.status)) ||
+    (record.rating !== null && (typeof record.rating !== 'number' || !Number.isFinite(record.rating) || record.rating < 1 || record.rating > 10)) ||
+    (record.achievement_progress !== null && (typeof record.achievement_progress !== 'number' ||
+      !Number.isFinite(record.achievement_progress) || record.achievement_progress < 0 || record.achievement_progress > 100))) {
+    throw new Error('API вернул некорректные поля игры.')
+  }
+  return fromRow(row as GameRow)
+  // fromRow проверяет связанную платформу и сохраняет 0% отдельно от null.
 }
 
 export async function updateGame(

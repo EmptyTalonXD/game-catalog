@@ -1,9 +1,10 @@
 import { createApp } from './app.js'
+import { readConfig } from './config.js'
 // Подключаю приложение. В ESM-импорте указываю .js: после сборки именно такой файл запустит Node.
 
 const port = Number(process.env.PORT ?? 3000)
-const frontendOrigin = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173'
-// Читаю настройки процесса. Если переменная не задана, ?? выбирает локальное значение.
+const config = readConfig()
+// Порт имеет локальное значение по умолчанию; обязательные настройки Supabase проверяет readConfig.
 // Команды dev и start загружают backend/.env, если он существует.
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -11,8 +12,8 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 // Проверяю порт при запуске, чтобы неверная настройка дала понятную причину ошибки.
 
-const app = createApp(frontendOrigin)
-// Передаю приложению адрес frontend, который будет использован в настройке CORS.
+const app = createApp(config)
+// Передаю приложению проверенные настройки подключения и точный origin для CORS.
 
 const server = app.listen(port, '127.0.0.1', () => {
   console.log(`API: http://localhost:${port}`)

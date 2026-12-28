@@ -19,41 +19,63 @@ function isGameStatus(value: unknown): value is SummaryGame['status'] {
 }
 // Проверяю значение во время выполнения; одного объявления типа TypeScript для JSON недостаточно.
 
-export function parseSummaryBody(value: unknown): SummaryGame[] {
-  if (!isRecord(value)) {
-    throw new HttpError(400, 'VALIDATION_ERROR', 'Ожидается JSON-объект с полем items.')
-  }
-
-  if (Object.keys(value).some((key) => key !== 'items')) {
-    throw new HttpError(400, 'VALIDATION_ERROR', 'В теле разрешено только поле items.')
-  }
-  // Контракт принимает исходные элементы, а не готовые счётчики или данные аккаунта.
-
-  const items = value.items
-  if (!Array.isArray(items) || items.length > 500) {
-    throw new HttpError(400, 'VALIDATION_ERROR', 'items должен быть массивом до 500 элементов.')
-  }
-  // Пустой массив допустим. Размер ограничиваю отдельно от лимита JSON-тела в Express.
-
-  return items.map((item: unknown, index) => {
-    if (!isRecord(item) || Object.keys(item).some((key) => key !== 'status' && key !== 'rating')) {
-      throw new HttpError(400, 'VALIDATION_ERROR', `Элемент ${index + 1}: ожидаются только status и rating.`)
-    }
-
-    const { status, rating } = item
-    if (!isGameStatus(status)) {
-      throw new HttpError(400, 'VALIDATION_ERROR', `Элемент ${index + 1}: недопустимый статус игры.`)
-    }
-
-    if (
-      rating !== null &&
-      (typeof rating !== 'number' || !Number.isFinite(rating) || rating < 1 || rating > 10)
-    ) {
-      throw new HttpError(400, 'VALIDATION_ERROR', `Элемент ${index + 1}: оценка должна быть числом от 1 до 10 либо null.`)
-    }
-    // Статус ограничен списком, оценка — диапазоном. Оба поля обязательны, rating может быть null.
-
-    return { status, rating }
-    // Создаю новый объект только из проверенных значений; приведение as SummaryGame[] не использую.
-  })
+function invalid(message: string): never {
+  throw new HttpError(400, 'VALIDATION_ERROR', message)
 }
+
+function text(value: unknown, field: string, minimum = 0, maximum = 10000): string {
+  if (typeof value !== 'string') invalid(`Поле ${field}: ожидается строка.`)
+  const result = value.trim()
+  const length = Array.from(result).length
+  if (length < minimum || length > maximum) invalid(`Поле ${field}: длина от ${minimum} до ${maximum} символов.`)
+  return result
+}
+
+function numberOrNull(value: unknown, field: string, minimum: number, maximum: number): number | null {
+  if (value === null) return null
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < minimum || value > maximum) {
+    invalid(`Поле ${field}: число от ${minimum} до ${maximum} либо null.`)
+  }
+  return value
+}
+
+export function parseCreateGame(value: unknown) {
+  if (!isRecord(value)) invalid('Ожидается JSON-объект игры.')
+  const allowed = ['title', 'description', 'platform', 'genre', 'status', 'rating', 'achievementProgress', 'note']
+  if (Object.keys(value).some((key) => !allowed.includes(key))) {
+    invalid('Разрешены только поля игры. id, owner_id и created_at передавать нельзя.')
+  }
+  if (!isGameStatus(value.status)) invalid('Недопустимый статус игры.')
+  return {
+    title: text(value.title, 'title', 3, 100),
+    description: text(value.description, 'description'),
+    platform: text(value.platform, 'platform', 1, 100),
+    genre: text(value.genre, 'genre', 1),
+    status: value.status,
+    rating: numberOrNull(value.rating, 'rating', 1, 10),
+    achievementProgress: numberOrNull(value.achievementProgress, 'achievementProgress', 0, 100),
+    note: text(value.note, 'note'),
+  }
+}
+// Нормализую только редактируемые поля; владелец и служебные значения не принимаются из браузера.
+// Размер текста ограничиваю для входа API; инварианты предметной области также защищены CHECK/FK/RLS БД.
+export type GameInput = ReturnType<typeof parseCreateGame>
+export type SummaryFilters = { status?: SummaryGame['status']; platformId?: string }
+
+export function parseSummaryFilters(value: unknown): SummaryFilters {
+  if (!isRecord(value)) invalid('Некорректные параметры сводки.')
+  if (Object.keys(value).some((key) => !['status', 'platformId'].includes(key))) {
+    invalid('Для сводки разрешены status и platformId. Владелец определяется по сессии.')
+  }
+  let status: SummaryGame['status'] | undefined
+  if (value.status !== undefined && value.status !== 'all') {
+    if (!isGameStatus(value.status)) invalid('Недопустимый статус игры.')
+    status = value.status
+  }
+  return {
+    status,
+    platformId: value.platformId === undefined || value.platformId === 'all'
+      ? undefined : text(value.platformId, 'platformId', 1, 100),
+  }
+}
+// В каталоге использую статус и платформу вместо календарного периода; повторные query-параметры отклоняются.

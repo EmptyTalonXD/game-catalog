@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Game } from '../types/game'
+import type { GameFilters } from '../services/games'
 import { useIsMounted } from '../hooks/useIsMounted'
 import { getGameSummary } from '../services/summary'
 import type { GameSummary } from '../services/summary'
@@ -11,7 +11,7 @@ type SummaryState =
   | { status: 'error'; message: string }
 // Различаю начальное состояние, ожидание, готовый результат и ошибку.
 
-export function GameSummaryPanel({ games }: { games: Game[] }) {
+export function GameSummaryPanel({ filters, accessToken }: { filters: GameFilters; accessToken: string }) {
   const [state, setState] = useState<SummaryState>({ status: 'idle' })
   const controller = useRef<AbortController | null>(null)
   const calculating = useRef(false)
@@ -32,7 +32,7 @@ export function GameSummaryPanel({ games }: { games: Game[] }) {
     // Сразу блокирую двойное нажатие и очищаю предыдущий результат на время нового расчёта.
 
     try {
-      const data = await getGameSummary(games, request.signal)
+      const data = await getGameSummary(filters, accessToken, request.signal)
       if (mounted.current) setState({ status: 'success', data })
     } catch (error: unknown) {
       if (request.signal.aborted || !mounted.current) return
@@ -49,7 +49,7 @@ export function GameSummaryPanel({ games }: { games: Game[] }) {
   return (
     <section className="game-summary" aria-labelledby="game-summary-title">
       <h2 id="game-summary-title">Сводка текущего списка</h2>
-      <p>Расчёт учитывает применённые фильтры. В списке игр: {games.length}.</p>
+      <p>Сервер загружает ваши игры из базы с учётом применённых фильтров.</p>
       <button type="button" disabled={pending} onClick={() => void calculate()}>
         {pending ? 'Рассчитываем…' : state.status === 'error' ? 'Повторить расчёт' : 'Рассчитать'}
       </button>

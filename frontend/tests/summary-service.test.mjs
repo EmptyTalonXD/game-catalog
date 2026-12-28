@@ -1,116 +1,109 @@
 import assert from 'node:assert/strict'
-import { Buffer } from 'node:buffer'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import ts from 'typescript'
 
-const source = await readFile(new URL('../src/services/summary.ts', import.meta.url), 'utf8')
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 },
-})
-const { getGameSummary, parseGameSummary } = await import(
-  `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
-)
-// Проверяю настоящий сервис. В тестах явно передаю базовый URL и подменяю только fetch.
-
-const apiBase = 'http://localhost:3000'
-const game = {
-  id: 'test-id', title: 'Private title', description: '', platform: 'pc', platformName: 'PC',
-  genre: 'Test', status: 'completed', rating: 8, achievementProgress: 0, note: 'Private note',
+async function load(path, dependencies = {}) {
+  const source = (await readFile(new URL(path, import.meta.url), 'utf8'))
+    .replaceAll('import.meta.env.VITE_API_BASE_URL', 'undefined')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 },
+  })
+  const module = { exports: {} }
+  new Function('require', 'module', 'exports', outputText)((name) => {
+    assert.ok(Object.hasOwn(dependencies, name), 'Unexpected import: ' + name)
+    return dependencies[name]
+  }, module, module.exports)
+  return module.exports
 }
+const api = await load('../src/lib/api.ts')
+const service = await load('../src/services/summary.ts', { '../lib/api': api })
+const base = 'https://api.example.invalid'
+const all = { status: 'all', platformId: 'all' }
+const summary = { total: 3, completed: 1, averageRating: 9 }
 
-function reply(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status, headers: { 'Content-Type': 'application/json' },
+test('Сводка отправляет GET с двумя фильтрами и Bearer; массива игр, владельца и cookies нет', async (context) => {
+  context.mock.method(globalThis, 'fetch', async (input, init) => {
+    const url = new URL(input)
+    assert.equal(url.origin, base)
+    assert.equal(url.pathname, '/api/summary')
+    assert.equal(url.searchParams.get('status'), 'completed')
+    assert.equal(url.searchParams.get('platformId'), 'switch')
+    assert.equal(url.searchParams.has('owner_id'), false)
+    assert.equal(init.method, 'GET')
+    assert.equal(init.body, undefined)
+    assert.equal(init.credentials, 'omit')
+    assert.equal(init.headers.get('Authorization'), 'Bearer fixture-a')
+    return Response.json({ data: summary })
   })
-}
-
-test('Сводка отправляет только status и rating, без cookies и Authorization', async (context) => {
-  const calls = []
-  context.mock.method(globalThis, 'fetch', async (url, options) => {
-    calls.push({ url, options })
-    return reply({ data: { total: 1, completed: 1, averageRating: 8 } })
-  })
-  assert.deepEqual(await getGameSummary([game], undefined, `${apiBase}/`), {
-    total: 1, completed: 1, averageRating: 8,
-  })
-  assert.equal(calls.length, 1)
-  assert.equal(calls[0].url, `${apiBase}/api/summary/games`)
-  assert.equal(calls[0].options.method, 'POST')
-  assert.deepEqual(calls[0].options.headers, { 'Content-Type': 'application/json' })
-  assert.equal(calls[0].options.credentials, 'omit')
-  assert.deepEqual(JSON.parse(calls[0].options.body), {
-    items: [{ status: 'completed', rating: 8 }],
-  })
+  assert.deepEqual(await service.getGameSummary({ status: 'completed', platformId: 'switch' },
+    'fixture-a', undefined, base), summary)
 })
 
-test('Ответ пустого набора сохраняет нули и null', async (context) => {
-  context.mock.method(globalThis, 'fetch', async () => reply({
-    data: { total: 0, completed: 0, averageRating: null },
-  }))
-  assert.deepEqual(await getGameSummary([], undefined, apiBase), {
-    total: 0, completed: 0, averageRating: null,
+test('all не отправляется в query; сводка больше 500 строк принимается', async (context) => {
+  context.mock.method(globalThis, 'fetch', async (input) => {
+    assert.equal(new URL(input).search, '')
+    return Response.json({ data: { total: 1001, completed: 500, averageRating: null } })
   })
+  assert.equal((await service.getGameSummary(all, 'fixture-a', undefined, base)).total, 1001)
+  assert.deepEqual(service.parseGameSummary({ data: { total: 0, completed: 0, averageRating: null } }),
+    { total: 0, completed: 0, averageRating: null })
 })
 
-test('Некорректная структура и показатели API отклоняются', () => {
-  const invalid = [
-    null, {}, { data: [] },
-    { data: { total: -1, completed: 0, averageRating: null } },
-    { data: { total: 1.5, completed: 0, averageRating: null } },
-    { data: { total: 1, completed: 2, averageRating: 8 } },
-    { data: { total: 1, completed: 0, averageRating: 0 } },
-    { data: { total: 1, completed: 0, averageRating: Infinity } },
-    { data: { total: 0, completed: 0, averageRating: 8 } },
-  ]
-  for (const payload of invalid) {
-    assert.throws(() => parseGameSummary(payload), /некорректн/)
+test('Показатели проверяются во время выполнения', () => {
+  for (const data of [null, {}, { ...summary, total: -1 }, { ...summary, total: 1.5 },
+    { ...summary, completed: 4 }, { ...summary, averageRating: 0 },
+    { ...summary, averageRating: '9' }, { ...summary, total: 0, completed: 0 }]) {
+    assert.throws(() => service.parseGameSummary({ data }))
   }
 })
 
-test('Ошибка API сохраняет сообщение, а не-JSON ответ не считается сводкой', async (context) => {
-  const fetchMock = context.mock.method(globalThis, 'fetch', async () => reply({
-    error: { code: 'VALIDATION_ERROR', message: 'Проверьте поля элементов.' },
-  }, 400))
-  await assert.rejects(getGameSummary([game], undefined, apiBase), /Проверьте поля элементов/)
-
-  fetchMock.mock.mockImplementation(async () => new Response('<html>Not found</html>', { status: 404 }))
-  await assert.rejects(getGameSummary([game], undefined, apiBase), /HTTP 404/)
-
-  fetchMock.mock.mockImplementation(async () => new Response('<html>Wrong server</html>', { status: 200 }))
-  await assert.rejects(getGameSummary([game], undefined, apiBase), /некорректный ответ/)
+test('401 предлагает повторный вход и сохраняет код; ошибки сервера и не-JSON не выдаются за успех', async (context) => {
+  const mock = context.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ error: { code: 'UNAUTHORIZED', message: 'test' } }, { status: 401 }))
+  await assert.rejects(service.getGameSummary(all, 'fixture-a', undefined, base),
+    (error) => error instanceof api.ApiError && error.status === 401 && /войдите снова/.test(error.message))
+  mock.mock.mockImplementation(async () => Response.json({ error: { code: 'VALIDATION_ERROR', message: 'Bad filter' } }, { status: 400 }))
+  await assert.rejects(service.getGameSummary(all, 'fixture-a', undefined, base), /Bad filter/)
+  mock.mock.mockImplementation(async () => new Response('Not JSON', { status: 502 }))
+  await assert.rejects(service.getGameSummary(all, 'fixture-a', undefined, base), /HTTP 502/)
+  mock.mock.mockImplementation(async () => Response.json({ unexpected: true }))
+  await assert.rejects(service.getGameSummary(all, 'fixture-a', undefined, base), /некорректный ответ/)
 })
 
-test('Недоступный backend даёт сообщение о доступности API', async (context) => {
-  context.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Failed to fetch') })
-  await assert.rejects(getGameSummary([game], undefined, apiBase), /API сводки недоступен/)
-})
-
-test('Пустой или неверный адрес API обнаруживается до fetch', async (context) => {
-  const fetchMock = context.mock.method(globalThis, 'fetch', async () => {
-    throw new Error('Fetch must not be called')
-  })
-  for (const address of ['', 'relative-path', 'file:///tmp', `${apiBase}/api`, `${apiBase}?debug=1`]) {
-    await assert.rejects(getGameSummary([game], undefined, address), /VITE_API_BASE_URL/)
-  }
-  assert.equal(fetchMock.mock.callCount(), 0)
-})
-
-test('Отмена страницы передаётся как отмена, а не ошибка недоступности', async (context) => {
+test('Сетевой сбой даёт понятную ошибку; отменённый запрос не возвращает устаревший результат', async (context) => {
+  const mock = context.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Network unavailable') })
+  await assert.rejects(service.getGameSummary(all, 'fixture-a', undefined, base), /API недоступен/)
   const controller = new AbortController()
-  controller.abort()
-  context.mock.method(globalThis, 'fetch', async (_url, options) => {
-    assert.equal(options.signal.aborted, true)
-    throw new DOMException('Запрос отменён', 'AbortError')
+  mock.mock.mockImplementation(async () => {
+    controller.abort()
+    return Response.json({ data: summary })
   })
-  await assert.rejects(getGameSummary([game], controller.signal, apiBase), { name: 'AbortError' })
+  await assert.rejects(service.getGameSummary(all, 'fixture-a', controller.signal, base),
+    (error) => error.name === 'AbortError')
 })
 
-test('Набор ограничен 500 играми, размер ответа соответствует отправленным данным', async (context) => {
-  const fetchMock = context.mock.method(globalThis, 'fetch', async () => reply({
-    data: { total: 0, completed: 0, averageRating: null },
-  }))
-  await assert.rejects(getGameSummary(Array(501).fill(game), undefined, apiBase), /до 500 игр/)
-  assert.equal(fetchMock.mock.callCount(), 0)
-  await assert.rejects(getGameSummary([game], undefined, apiBase), /другого количества игр/)
+test('Некорректный origin API и пустой токен отклоняются до сети', async (context) => {
+  const mock = context.mock.method(globalThis, 'fetch', async () => { throw new Error('Should not fetch') })
+  for (const invalid of [undefined, 'wrong', 'ftp://example.invalid', base + '/api', 'https://user:pass@example.invalid']) {
+    await assert.rejects(service.getGameSummary(all, 'fixture-a', undefined, invalid), /VITE_API_BASE_URL/)
+  }
+  await assert.rejects(service.getGameSummary(all, '', undefined, base),
+    (error) => error instanceof api.ApiError && error.status === 401)
+  await assert.rejects(api.apiFetch('https://another.invalid/api/summary', 'fixture-a', {}, base), /VITE_API_BASE_URL/)
+  assert.equal(mock.mock.callCount(), 0)
+})
+
+test('Общий helper берёт токен каждого вызова, не кэширует и не позволяет заменить Authorization', async (context) => {
+  const tokens = []
+  context.mock.method(globalThis, 'fetch', async (_input, init) => {
+    tokens.push(init.headers.get('Authorization'))
+    assert.equal(init.headers.get('Content-Type'), 'application/json')
+    return Response.json({ data: {} }, { status: 201 })
+  })
+  for (const token of ['fixture-a', 'fixture-b']) {
+    await api.apiFetch('/api/games', token, { method: 'POST', body: '{}',
+      headers: { Authorization: 'Bearer stale' } }, base)
+  }
+  assert.deepEqual(tokens, ['Bearer fixture-a', 'Bearer fixture-b'])
 })

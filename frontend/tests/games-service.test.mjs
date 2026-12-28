@@ -47,6 +47,12 @@ function setup(response, status = 200) {
 
   const module = { exports: {} }
   const requireDependency = (name) => {
+    if (name === '../lib/api') return { apiFetch: async (path, accessToken, options) => {
+      calls.push({ url: new URL(path, 'https://api.example.invalid'), method: options.method,
+        body: JSON.parse(options.body), accessToken })
+      if (status >= 400) throw new Error('API error')
+      return response
+    } }
     assert.equal(name, '../lib/supabase')
     return { getSupabase: () => client }
   }
@@ -107,17 +113,19 @@ test('Отсутствующая или некорректная связь вы
   }
 })
 
-test('Создание отправляет код платформы и поля формы без владельца и названия связи', async () => {
+test('Создание идёт в Node с текущим токеном, без владельца и названия связи', async () => {
   const { service, calls } = setup(row)
   const game = await service.createGame({
     title: '  Test game  ', description: '', platform: 'switch', genre: 'RPG',
     status: 'playing', rating: null, achievementProgress: 0, note: '',
     platformName: 'Не должно попасть в БД', owner_id: 'Не должно попасть в БД',
-  })
+  }, 'fixture-current-session')
   assert.equal(calls[0].method, 'POST')
+  assert.equal(calls[0].url.pathname, '/api/games')
+  assert.equal(calls[0].accessToken, 'fixture-current-session')
   assert.deepEqual(calls[0].body, {
-    title: 'Test game', description: '', platform_id: 'switch', genre: 'RPG',
-    status: 'playing', rating: null, achievement_progress: 0, note: '',
+    title: '  Test game  ', description: '', platform: 'switch', genre: 'RPG',
+    status: 'playing', rating: null, achievementProgress: 0, note: '',
   })
   assert.equal(game.platformName, 'Nintendo Switch')
 })
