@@ -22,11 +22,15 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   if (!publishableKey.startsWith('sb_publishable_')) {
     throw new Error('Для backend нужен publishable key вида sb_publishable_..., без secret/service_role.')
   }
+  const frontendOrigin = env.NODE_ENV === 'production'
+    ? required('FRONTEND_ORIGIN')
+    : env.FRONTEND_ORIGIN?.trim() || 'http://localhost:5173'
   return {
     supabaseUrl: origin(required('SUPABASE_URL'), 'SUPABASE_URL'),
     publishableKey,
-    frontendOrigin: origin(env.FRONTEND_ORIGIN?.trim() || 'http://localhost:5173', 'FRONTEND_ORIGIN'),
+    frontendOrigin: origin(frontendOrigin, 'FRONTEND_ORIGIN'),
   }
 }
 // Читаю настройки при запуске; неправильное окружение должно обнаружиться до приёма запросов.
 // Сообщения содержат имена переменных, без значений ключей.
+// В production адрес frontend обязателен: случайный локальный CORS-default не используется.

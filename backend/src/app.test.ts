@@ -75,6 +75,11 @@ test('Окружение требует URL и publishable key; secret key не 
   assert.throws(() => readConfig({ SUPABASE_PUBLISHABLE_KEY: 'sb_secret_PRIVATE' }), (error: unknown) =>
     error instanceof Error && !error.message.includes('PRIVATE'))
   assert.throws(() => readConfig({ SUPABASE_PUBLISHABLE_KEY: config.publishableKey }), /SUPABASE_URL/)
+  assert.throws(() => readConfig({ NODE_ENV: 'production', SUPABASE_URL: config.supabaseUrl,
+    SUPABASE_PUBLISHABLE_KEY: config.publishableKey }), /FRONTEND_ORIGIN/)
+  assert.equal(readConfig({ NODE_ENV: 'production', SUPABASE_URL: config.supabaseUrl,
+    SUPABASE_PUBLISHABLE_KEY: config.publishableKey,
+    FRONTEND_ORIGIN: 'https://catalog.example.invalid' }).frontendOrigin, 'https://catalog.example.invalid')
   assert.deepEqual(readConfig({ SUPABASE_URL: config.supabaseUrl,
     SUPABASE_PUBLISHABLE_KEY: config.publishableKey }), config)
 })
