@@ -2,6 +2,10 @@
 
 Локальный базовый URL: http://localhost:3000. Frontend задаёт его в VITE_API_BASE_URL
 без пути /api. В ЛР 9 Node обращается к тому же Supabase-проекту, что и React.
+В ЛР 10 опубликовал API: https://game-catalog-hw9i.onrender.com.
+Разрешённый production origin: https://game-catalog-web.onrender.com.
+Публичный сценарий создания и сводки подтверждён с новым аккаунтом и с телефона;
+другой аккаунт не получает личные строки первого. Подробнее — docs/deployment.md.
 
 ## Авторизация
 
